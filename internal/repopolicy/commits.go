@@ -73,18 +73,22 @@ var attributionKeys = map[string]bool{
 	"generated-by":   true,
 	"ai-assisted":    true,
 	"ai-generated":   true,
+	"made-with":      true,
+	"generated-with": true,
+	"x-ai-assisted":  true,
+	"x-ai-generated": true,
 }
 
-const toolName = `(?:claude[ -]code|chatgpt|gpt(?:-?\d[\w.]*)?|copilot|codex|gemini|cursor[ -](?:agent|ai)|llms?|ai(?:[ -](?:assistant|agent|tool|model))?)`
+const toolName = `(?:claude|chatgpt|gpt(?:-?\d[\w.]*)?|copilot|codex|gemini|cursor[ -](?:agent|ai)|llms?|ai(?:[ -](?:assistant|agent|tool|model))?)`
 
 var (
 	trailerKey = regexp.MustCompile(`(?m)^[ \t]*([A-Za-z][A-Za-z0-9-]*)[ \t]*:`)
 	// toolPhrase matches a verb such as "generated with" followed by a tool
 	// name, optionally inside a Markdown link.
-	toolPhrase = regexp.MustCompile(`(?i)\b(?:generated|made|created|written|built|produced|authored)\s+(?:with|by|using|in)\s+(?:(?:an?|the)\s+)?\[?` + toolName + `\b`)
-	// madeWithCursor matches the attribution line "Made with Cursor", which ends
-	// at the tool name, so "created with cursor keys" is left alone.
-	madeWithCursor = regexp.MustCompile(`(?im)\bmade\s+with\s+\[?cursor\]?(?:\([^)\s]*\))?[ \t]*[.!]?[ \t]*$`)
+	toolPhrase = regexp.MustCompile(`(?i)\b(?:generated|made|created|written|built|produced|authored)\s+(?:with|by|using|via)\s+(?:(?:an?|the)\s+)?\[?` + toolName + `\b`)
+	// madeWithCursor matches the attribution line "Made with Cursor", where no
+	// further word follows the tool name, so "made with cursor keys" is left alone.
+	madeWithCursor = regexp.MustCompile(`(?im)\bmade\s+with\s+\[?cursor\]?(?:\([^)\s]*\))?[^\w\n]*$`)
 	addressText    = regexp.MustCompile(`[A-Za-z0-9._%+\-\[\]]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 	// botLocalPart matches the part of a bot address before the @, after any
 	// numeric GitHub noreply prefix.

@@ -40,7 +40,7 @@ type PullRequest struct {
 
 // IsOwn reports whether the owner opened the pull request from a branch in this repository.
 func (pr PullRequest) IsOwn() bool {
-	return pr.Author == ownerLogin && pr.HeadRepo != "" && strings.EqualFold(pr.HeadRepo, pr.BaseRepo)
+	return pr.Author == ownerLogin && strings.EqualFold(pr.HeadRepo, pr.BaseRepo)
 }
 
 // Severity says whether a finding fails the job.

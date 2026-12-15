@@ -145,3 +145,40 @@ func TestRepoLoadRejectsBaseThatIsNotASHA(t *testing.T) {
 		}
 	}
 }
+
+func TestRepoLoadReportsSuppressionHiddenByGitattributes(t *testing.T) {
+	g := newGitRepo(t, t.TempDir())
+	base := g.commit(ownerName, ownerEmail, "a.go", "package a\n", "Start")
+	g.run("checkout", "-q", "-b", "feature")
+	g.commit(ownerName, ownerEmail, ".gitattributes", "*.go -diff\n", "Mark Go files binary")
+	g.commit(ownerName, ownerEmail, "x.go", "package x\n\nvar a = f() "+nolintDirective+"\n", "Add x")
+
+	rng, err := Repo{Dir: g.dir}.Load(base, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := SuppressionReason{}.Check(PullRequest{Added: rng.Added})
+	if len(got) != 1 || got[0].File != "x.go" || got[0].Line != 3 {
+		t.Fatalf("findings %v, want the bare directive at x.go:3", got)
+	}
+}
+
+func TestRepoLoadTreatsARenameAsUnchangedLines(t *testing.T) {
+	g := newGitRepo(t, t.TempDir())
+	g.run("config", "diff.renames", "false")
+	base := g.commit(ownerName, ownerEmail, "old.sh", shellcheckDirective+"SC2016\necho done\n", "Start")
+	g.run("checkout", "-q", "-b", "feature")
+	g.run("mv", "old.sh", "moved.sh")
+	g.runEnv(g.identity(ownerName, ownerEmail), "commit", "-q", "--no-gpg-sign", "-m", "Rename the script")
+
+	rng, err := Repo{Dir: g.dir}.Load(base, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rng.Changed, []string{"moved.sh"}) {
+		t.Errorf("changed %v, want only the new name", rng.Changed)
+	}
+	if len(rng.Added) != 0 {
+		t.Errorf("added %v, want none for a pure rename", rng.Added)
+	}
+}

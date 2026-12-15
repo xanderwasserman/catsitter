@@ -30,7 +30,7 @@ func run() int {
 	}
 	rng, err := repopolicy.Repo{Dir: "."}.Load(baseSHA, commits)
 	if err != nil {
-		fail(err.Error()+".", "Re-run the job; the checkout must reach the base commit and the base branch must match the pull request.")
+		fail(err.Error()+".", "Push or update the branch so the pull request is re-checked; the checkout must reach the base commit.")
 		return 2
 	}
 	pr.Commits, pr.Changed, pr.Added = rng.Commits, rng.Changed, rng.Added

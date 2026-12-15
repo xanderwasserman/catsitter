@@ -44,7 +44,7 @@ func (g Repo) Load(base string, wantCommits int) (Range, error) {
 	if err != nil {
 		return Range{}, err
 	}
-	patch, err := g.git("-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+	patch, err := g.git("-c", "core.quotePath=false", "diff", "--text", "--no-color", "--no-ext-diff", "--no-textconv",
 		"--src-prefix=a/", "--dst-prefix=b/", "-M", "-U0", "--end-of-options", mergeBase, "HEAD")
 	if err != nil {
 		return Range{}, err
