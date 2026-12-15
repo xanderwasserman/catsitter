@@ -23,6 +23,11 @@ func TestAnnotation(t *testing.T) {
 			Finding{Rule: "verified-note", Severity: Warning, Problem: "100% of\nlines.", Fix: "Note it."},
 			"::warning title=verified-note::verified-note: 100%25 of%0Alines. Fix: Note it.",
 		},
+		{
+			"escapes in properties and fix",
+			Finding{Rule: "r", File: "50%:\r\nx.go", Problem: "p.", Fix: "a\r\nb%"},
+			"::error title=r,file=50%25%3A%0D%0Ax.go::r: 50%25:%0D%0Ax.go: p. Fix: a%0D%0Ab%25",
+		},
 	}
 	for _, c := range cases {
 		if got := c.f.Annotation(); got != c.want {

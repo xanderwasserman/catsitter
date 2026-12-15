@@ -45,8 +45,8 @@ func (c CommitIdentity) finding(cm Commit, role, name, email, fix string) Findin
 
 func isOwner(name, email string) bool { return name == ownerName && email == ownerEmail }
 
-// CommitAttribution rejects tool attribution in commit messages: co-author or
-// tool trailers, "made with" style phrases, and bot or agent addresses.
+// CommitAttribution rejects tool attribution in commit messages: attribution
+// trailers, "made with" style phrases naming a tool, and bot or agent addresses.
 type CommitAttribution struct{}
 
 func (CommitAttribution) Rule() string  { return "commit-attribution" }
@@ -67,34 +67,43 @@ func (c CommitAttribution) Check(pr PullRequest) []Finding {
 	return out
 }
 
-const toolPattern = `(?:ai|cursor|claude|copilot|codex|chatgpt|gpt|gemini|llm|assistant|agent)`
+var attributionKeys = map[string]bool{
+	"co-authored-by": true,
+	"assisted-by":    true,
+	"generated-by":   true,
+	"ai-assisted":    true,
+	"ai-generated":   true,
+}
+
+const toolName = `(?:claude[ -]code|chatgpt|gpt(?:-?\d[\w.]*)?|copilot|codex|gemini|cursor[ -](?:agent|ai)|llms?|ai(?:[ -](?:assistant|agent|tool|model))?)`
 
 var (
-	trailerLine     = regexp.MustCompile(`(?m)^[ \t]*([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*)[ \t]*:[ \t]*\S`)
-	attributionText = regexp.MustCompile(`(?i)\b(?:generated|made|written|created|authored|built)\s+(?:with|by|using|in)\s+\W{0,2}(?:an?\s+)?` + toolPattern + `\b`)
-	addressText     = regexp.MustCompile(`[A-Za-z0-9._%+\-\[\]]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
-	wordSplit       = regexp.MustCompile(`[^a-z0-9]+`)
-	toolWord        = regexp.MustCompile(`^` + toolPattern + `$`)
+	trailerKey = regexp.MustCompile(`(?m)^[ \t]*([A-Za-z][A-Za-z0-9-]*)[ \t]*:`)
+	// toolPhrase matches a verb such as "generated with" followed by a tool
+	// name, optionally inside a Markdown link.
+	toolPhrase = regexp.MustCompile(`(?i)\b(?:generated|made|created|written|built|produced|authored)\s+(?:with|by|using|in)\s+(?:(?:an?|the)\s+)?\[?` + toolName + `\b`)
+	// madeWithCursor matches the attribution line "Made with Cursor", which ends
+	// at the tool name, so "created with cursor keys" is left alone.
+	madeWithCursor = regexp.MustCompile(`(?im)\bmade\s+with\s+\[?cursor\]?(?:\([^)\s]*\))?[ \t]*[.!]?[ \t]*$`)
+	addressText    = regexp.MustCompile(`[A-Za-z0-9._%+\-\[\]]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	// botLocalPart matches the part of a bot address before the @, after any
+	// numeric GitHub noreply prefix.
+	botLocalPart = regexp.MustCompile(`(?i)^(?:.*\[bot\]|.*[-_.]bot|cursoragent|copilot|devin-ai-integration)$`)
+	noreplyID    = regexp.MustCompile(`^\d+\+`)
 )
 
-var trailerKeyWords = map[string]bool{"generated": true, "assisted": true}
-
-var addressWords = map[string]bool{"bot": true, "anthropic": true, "openai": true}
+var agentDomains = []string{"anthropic.com", "cursor.com", "cursor.sh", "openai.com"}
 
 func attributionProblem(msg string) string {
-	for _, m := range trailerLine.FindAllStringSubmatch(msg, -1) {
-		key := strings.ToLower(m[1])
-		if key == "co-authored-by" {
+	for _, m := range trailerKey.FindAllStringSubmatch(msg, -1) {
+		if attributionKeys[strings.ToLower(m[1])] {
 			return fmt.Sprintf("message has a %q trailer.", m[1])
 		}
-		for _, w := range strings.Split(key, "-") {
-			if toolWord.MatchString(w) || trailerKeyWords[w] {
-				return fmt.Sprintf("message has a %q trailer.", m[1])
-			}
-		}
 	}
-	if m := attributionText.FindString(msg); m != "" {
-		return fmt.Sprintf("message says %q.", m)
+	for _, re := range []*regexp.Regexp{toolPhrase, madeWithCursor} {
+		if m := re.FindString(msg); m != "" {
+			return fmt.Sprintf("message says %q.", strings.TrimSpace(m))
+		}
 	}
 	for _, addr := range addressText.FindAllString(msg, -1) {
 		if isBotAddress(addr) {
@@ -105,12 +114,12 @@ func attributionProblem(msg string) string {
 }
 
 func isBotAddress(addr string) bool {
-	lower := strings.ToLower(addr)
-	if strings.Contains(lower, "[bot]") {
+	local, domain, _ := strings.Cut(strings.ToLower(addr), "@")
+	if botLocalPart.MatchString(noreplyID.ReplaceAllString(local, "")) {
 		return true
 	}
-	for _, w := range wordSplit.Split(lower, -1) {
-		if toolWord.MatchString(w) || addressWords[w] || strings.HasSuffix(w, "bot") {
+	for _, d := range agentDomains {
+		if domain == d || strings.HasSuffix(domain, "."+d) {
 			return true
 		}
 	}

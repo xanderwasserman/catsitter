@@ -54,3 +54,19 @@ func TestParseAddedLinesRejectsBadHunk(t *testing.T) {
 		t.Fatal("no error for a malformed hunk header")
 	}
 }
+
+func TestParseAddedLinesKeepsHeaderLikeContent(t *testing.T) {
+	diff := "diff --git a/a.txt b/a.txt\n" +
+		"--- a/a.txt\n+++ b/a.txt\n" +
+		"@@ -0,0 +1,2 @@\n" +
+		"+++ b/evil.go\n" +
+		"+--- a/evil.go\n"
+	got, err := ParseAddedLines(strings.NewReader(diff))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []AddedLine{{"a.txt", 1, "++ b/evil.go"}, {"a.txt", 2, "--- a/evil.go"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

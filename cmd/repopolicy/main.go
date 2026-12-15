@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/xanderwasserman/catsitter/internal/repopolicy"
 )
@@ -21,13 +22,15 @@ func run() int {
 		BaseRepo: os.Getenv("PR_BASE_REPO"),
 		Body:     os.Getenv("PR_BODY"),
 	}
-	if pr.Author == "" || pr.BaseRepo == "" {
-		fail("PR_AUTHOR and PR_BASE_REPO are not set.", "Run this from the policy workflow, which sets them.")
+	baseSHA := os.Getenv("PR_BASE_SHA")
+	commits, err := strconv.Atoi(os.Getenv("PR_COMMITS"))
+	if pr.Author == "" || pr.BaseRepo == "" || baseSHA == "" || err != nil {
+		fail("PR_AUTHOR, PR_BASE_REPO, PR_BASE_SHA and PR_COMMITS must all be set.", "Run this from the policy workflow, which sets them.")
 		return 2
 	}
-	rng, err := repopolicy.Repo{Dir: "."}.Load()
+	rng, err := repopolicy.Repo{Dir: "."}.Load(baseSHA, commits)
 	if err != nil {
-		fail(err.Error()+".", "Fetch the pull request range the way the policy workflow does.")
+		fail(err.Error()+".", "Re-run the job; the checkout must reach the base commit and the base branch must match the pull request.")
 		return 2
 	}
 	pr.Commits, pr.Changed, pr.Added = rng.Commits, rng.Changed, rng.Added
@@ -35,7 +38,7 @@ func run() int {
 
 	report := repopolicy.Run(pr, repopolicy.DefaultChecks())
 	for _, rule := range report.Skipped {
-		fmt.Printf("Skipping %s: outside contribution (author %s, head repository %q).\n", rule, pr.Author, pr.HeadRepo)
+		fmt.Printf("Skipping %s: outside contribution (author %q, head repository %q).\n", rule, pr.Author, pr.HeadRepo)
 	}
 	for _, f := range report.Findings {
 		fmt.Println(f.Annotation())

@@ -20,16 +20,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
-
-      - name: Fetch the pull request's commits back to the merge base
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: |
-          git fetch --no-tags --shallow-exclude="refs/heads/$BASE_REF" origin "$HEAD_SHA"
-          git fetch --no-tags --deepen=1 origin "$HEAD_SHA"
 
       - name: Test the policy checks
         run: go test ./internal/repopolicy/
@@ -39,5 +31,7 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_BASE_REPO: ${{ github.repository }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_COMMITS: ${{ github.event.pull_request.commits }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: go run ./cmd/repopolicy

@@ -2,22 +2,14 @@ package repopolicy
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
-	"strconv"
+	"regexp"
 	"strings"
 )
 
-// Repo reads a pull request's range from a shallow fetch of its head that
-// stops at the merge base, as made by the policy workflow:
-//
-//	git fetch --shallow-exclude=refs/heads/<base> origin <head>
-//	git fetch --deepen=1 origin <head>
-//
-// The shallow boundary is then the merge base, so nothing older is read.
+// Repo reads a pull request's range from a clone that holds both the base
+// commit and HEAD, the pull request head.
 type Repo struct{ Dir string }
 
 // Range is what the pull request changes.
@@ -27,30 +19,33 @@ type Range struct {
 	Added   []AddedLine
 }
 
-// Load reads the commits from the merge base to HEAD and the diff between them.
-func (g Repo) Load() (Range, error) {
-	bases, err := g.shallowBoundary()
+var fullSHA = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// Load reads the commits in base..HEAD and the diff from the merge base of
+// base and HEAD. It fails unless base..HEAD holds exactly wantCommits commits.
+func (g Repo) Load(base string, wantCommits int) (Range, error) {
+	if !fullSHA.MatchString(base) {
+		return Range{}, fmt.Errorf("base %q is not a full commit SHA", base)
+	}
+	log, err := g.git("log", "--format="+logFormat, "--end-of-options", base+"..HEAD")
 	if err != nil {
 		return Range{}, err
 	}
-	log, err := g.git(append([]string{"log", "--format=" + logFormat, "HEAD", "--not"}, bases...)...)
+	commits := parseLog(log)
+	if len(commits) != wantCommits {
+		return Range{}, fmt.Errorf("found %d commits in %s..HEAD but the pull request has %d", len(commits), short(base), wantCommits)
+	}
+	mergeBase, err := g.git("merge-base", "--end-of-options", base, "HEAD")
 	if err != nil {
 		return Range{}, err
 	}
-	stamps, err := g.git(append([]string{"log", "--no-walk", "--format=%ct %H"}, bases...)...)
-	if err != nil {
-		return Range{}, err
-	}
-	base, err := newestCommit(stamps)
-	if err != nil {
-		return Range{}, err
-	}
-	names, err := g.git("diff", "--name-only", "-z", "-M", base, "HEAD")
+	mergeBase = strings.TrimSpace(mergeBase)
+	names, err := g.git("diff", "--name-only", "-z", "-M", "--end-of-options", mergeBase, "HEAD")
 	if err != nil {
 		return Range{}, err
 	}
 	patch, err := g.git("-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
-		"--src-prefix=a/", "--dst-prefix=b/", "-M", "-U0", base, "HEAD")
+		"--src-prefix=a/", "--dst-prefix=b/", "-M", "-U0", "--end-of-options", mergeBase, "HEAD")
 	if err != nil {
 		return Range{}, err
 	}
@@ -59,29 +54,10 @@ func (g Repo) Load() (Range, error) {
 		return Range{}, err
 	}
 	return Range{
-		Commits: parseLog(log),
+		Commits: commits,
 		Changed: strings.FieldsFunc(names, func(r rune) bool { return r == 0 }),
 		Added:   added,
 	}, nil
-}
-
-func (g Repo) shallowBoundary() ([]string, error) {
-	path, err := g.git("rev-parse", "--git-path", "shallow")
-	if err != nil {
-		return nil, err
-	}
-	path = strings.TrimSpace(path)
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(g.Dir, path)
-	}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) || (err == nil && len(bytes.TrimSpace(data)) == 0) {
-		return nil, errors.New("the repository is not a shallow fetch of the pull request range, so the merge base is unknown")
-	}
-	if err != nil {
-		return nil, err
-	}
-	return strings.Fields(string(data)), nil
 }
 
 func (g Repo) git(args ...string) (string, error) {
@@ -91,7 +67,7 @@ func (g Repo) git(args ...string) (string, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return string(out), nil
 }
@@ -111,26 +87,4 @@ func parseLog(out string) []Commit {
 		})
 	}
 	return commits
-}
-
-// newestCommit picks the latest-committed of "<unix time> <sha>" lines.
-func newestCommit(stamps string) (string, error) {
-	best, bestTime := "", int64(-1)
-	for _, line := range strings.Split(strings.TrimSpace(stamps), "\n") {
-		ts, sha, ok := strings.Cut(line, " ")
-		if !ok {
-			continue
-		}
-		t, err := strconv.ParseInt(ts, 10, 64)
-		if err != nil {
-			return "", fmt.Errorf("bad commit time %q", line)
-		}
-		if t > bestTime {
-			best, bestTime = sha, t
-		}
-	}
-	if best == "" {
-		return "", errors.New("no merge base found")
-	}
-	return best, nil
 }

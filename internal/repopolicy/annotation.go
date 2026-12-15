@@ -29,10 +29,13 @@ func (f Finding) Annotation() string {
 	return "::" + level + " " + strings.Join(props, ",") + "::" + escapeData(msg)
 }
 
-var dataEscaper = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
-
-var propertyEscaper = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
+var (
+	dataEscaper     = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	propertyEscaper = strings.NewReplacer(":", "%3A", ",", "%2C")
+)
 
 func escapeData(s string) string { return dataEscaper.Replace(s) }
 
-func escapeProperty(s string) string { return propertyEscaper.Replace(s) }
+// escapeProperty escapes a value for a workflow command property, which also
+// reserves ":" and ",".
+func escapeProperty(s string) string { return propertyEscaper.Replace(escapeData(s)) }
